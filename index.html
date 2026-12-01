@@ -1904,8 +1904,9 @@ function drawCreditTicket(canvas, client, includeHistory = true) {
         ctx.textAlign = 'left';
         ctx.fillStyle = '#8888aa';
         ctx.fillText(dateStr, bx+18, y);
+        const dateW = ctx.measureText(dateStr).width;
         ctx.fillStyle = '#eaeaea';
-        ctx.fillText(shortDesc, bx+74, y);
+        ctx.fillText(shortDesc, bx+18+dateW+10, y); // separación dinámica — algunas fechas (dd/mm) son más anchas que otras
 
         ctx.textAlign = 'right';
         ctx.fillStyle = '#e94560';
@@ -1936,6 +1937,7 @@ function drawCreditTicket(canvas, client, includeHistory = true) {
   ctx.stroke();
   ctx.setLineDash([]);
 
+  ctx.textAlign = 'left';
   ctx.font = '700 12px Inter, sans-serif';
   ctx.fillStyle = alDia ? '#2ecc71' : '#e94560';
   ctx.fillText('SALDO PENDIENTE', bx+24, y);
