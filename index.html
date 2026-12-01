@@ -1734,18 +1734,44 @@ window.confirmDeleteClientCredit = async function() {
 // ═══════════════════════════════════════════════
 //  TICKET DE CRÉDITO — imagen para enviar al cliente
 // ═══════════════════════════════════════════════
-function computeTicketHeight(entriesCount, includeHistory) {
+// Reparte los abonos contra los pedidos más antiguos primero (FIFO), para
+// saber cuáles pedidos siguen en deuda (total o parcialmente) y si sobra
+// algo como saldo a favor. El ticket solo muestra lo que sigue pendiente —
+// no la lista completa de pedidos+abonos de toda la vida del cliente (eso
+// sigue intacto en el historial del panel admin, esto es solo la vista del
+// ticket para enviar).
+function allocarPedidosEnDeuda(client) {
+  let pool = client.abonos;
+  const pedidos = client.entries
+    .filter(e => e.tipo === 'Pedido')
+    .sort((a,b) => (a._rawMs||0) - (b._rawMs||0));
+  const enDeuda = [];
+  for (const p of pedidos) {
+    if (pool >= p.monto - 0.01) {
+      pool -= p.monto; // este pedido ya quedó totalmente cubierto
+    } else {
+      const cubierto = Math.max(pool, 0);
+      enDeuda.push({ ...p, monto: p.monto - cubierto, parcial: cubierto > 0 });
+      pool = 0;
+    }
+  }
+  const saldoAFavor = pool > 0 ? pool : 0;
+  return { enDeuda, saldoAFavor };
+}
+
+function computeTicketHeight(entriesCount, includeHistory, hasSaldoFavor) {
   const M = 14;
-  let y = M + 152 + 26; // hasta el inicio del historial
+  let y = M + 152 + 26; // hasta el inicio del detalle
   if (includeHistory) {
-    y += entriesCount * 24; // filas del historial
-    y += 30;                // separador + espacio tras historial
+    y += 16;                          // línea "Abonado hasta la fecha"
+    y += Math.max(entriesCount,1)*24;  // filas de pedidos pendientes (o msj "al día")
+    y += 30;                          // separador + espacio
   } else {
     y += 10;
   }
-  y += 20;  // fila "Total abonado"
   y += 32;  // hasta el texto del saldo
   y += 48;  // tras la caja de saldo
+  if (hasSaldoFavor) y += 40; // caja extra de saldo a favor
   y += 16;  // segunda línea del pie de página
   return y + 26 + M; // aire debajo del pie + margen inferior
 }
@@ -1756,12 +1782,10 @@ function drawCreditTicket(canvas, client, includeHistory = true) {
   const M = 14; // margen exterior del marco
   const balance = client.pedidos - client.abonos;
   const alDia = balance <= 0;
+  const { enDeuda, saldoAFavor } = allocarPedidosEnDeuda(client);
 
-  const sorted = includeHistory
-    ? [...client.entries].sort((a,b) => (a._rawMs||0) - (b._rawMs||0))
-    : [];
   const lineHeight = 24;
-  const H = computeTicketHeight(sorted.length, includeHistory);
+  const H = computeTicketHeight(enDeuda.length, includeHistory, saldoAFavor > 0);
 
   canvas.width = W * 2; canvas.height = H * 2;
   ctx.scale(2, 2);
@@ -1853,47 +1877,50 @@ function drawCreditTicket(canvas, client, includeHistory = true) {
   let y = by + 152 + 26;
 
   if (includeHistory) {
-    ctx.font = '11px Inter, sans-serif';
-    sorted.forEach(e => {
-      const isPedido = e.tipo === 'Pedido';
-      const desc = isPedido ? (e.nota || 'Pedido') : `Abono${e.metodo ? ' · '+e.metodo : ''}`;
-      const shortDesc = desc.length > 30 ? desc.slice(0,28)+'…' : desc;
-      const dateStr = (e.timestamp || '').split(',')[0];
+    // Línea de contexto — informativa, no entra en la resta visible de abajo
+    // (la lista de pedidos pendientes ya está neta de todos los abonos).
+    ctx.font = '11px Inter, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#8888aa';
+    ctx.fillText(`💰 Abonado hasta la fecha: ${fmtPrice(client.abonos)}`, bx+18, y);
+    y += 16;
 
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#8888aa';
-      ctx.fillText(dateStr, bx+18, y);
-      ctx.fillStyle = '#eaeaea';
-      ctx.fillText(shortDesc, bx+74, y);
+    ctx.font = '700 11px Inter, sans-serif';
+    ctx.fillStyle = '#8888aa';
+    ctx.fillText('PEDIDOS PENDIENTES', bx+18, y);
+    y += 20;
 
-      ctx.textAlign = 'right';
-      ctx.fillStyle = isPedido ? '#e94560' : '#2ecc71';
-      ctx.font = '700 11px Inter, sans-serif';
-      ctx.fillText(`${isPedido?'-':'+'}${fmtPrice(e.monto)}`, bx+bw-18, y);
+    if (enDeuda.length === 0) {
       ctx.font = '11px Inter, sans-serif';
-
+      ctx.fillStyle = '#2ecc71';
+      ctx.fillText('✅ No tienes pedidos pendientes', bx+18, y);
       y += lineHeight;
-    });
+    } else {
+      ctx.font = '11px Inter, sans-serif';
+      enDeuda.forEach(e => {
+        const desc = (e.nota || 'Pedido') + (e.parcial ? ' · parcial' : '');
+        const shortDesc = desc.length > 28 ? desc.slice(0,26)+'…' : desc;
+        const dateStr = (e.timestamp || '').split(',')[0];
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#8888aa';
+        ctx.fillText(dateStr, bx+18, y);
+        ctx.fillStyle = '#eaeaea';
+        ctx.fillText(shortDesc, bx+74, y);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#e94560';
+        ctx.font = '700 11px Inter, sans-serif';
+        ctx.fillText(`-${fmtPrice(e.monto)}`, bx+bw-18, y);
+        ctx.font = '11px Inter, sans-serif';
+
+        y += lineHeight;
+      });
+    }
     dashedLine(y + 4);
     y += 30;
   } else {
     y += 10;
   }
-
-  ctx.textAlign = 'left';
-  ctx.font = '12px Inter, sans-serif'; ctx.fillStyle = '#8888aa';
-  ctx.fillText('🛍️ Total pedidos fiados', bx+18, y);
-  ctx.textAlign = 'right'; ctx.fillStyle = '#eaeaea';
-  ctx.fillText(fmtPrice(client.pedidos), bx+bw-18, y);
-  ctx.textAlign = 'left';
-  y += 20;
-
-  ctx.fillStyle = '#8888aa';
-  ctx.fillText('💰 Total abonado', bx+18, y);
-  ctx.textAlign = 'right'; ctx.fillStyle = '#2ecc71';
-  ctx.fillText(fmtPrice(client.abonos), bx+bw-18, y);
-  ctx.textAlign = 'left';
-  y += 32;
 
   // ── Caja de saldo destacada, redondeada ──
   const boxY = y - 22, boxH = 42;
@@ -1916,8 +1943,32 @@ function drawCreditTicket(canvas, client, includeHistory = true) {
   ctx.font = '900 17px Poppins, sans-serif';
   ctx.fillText(alDia ? '✅ Al día' : fmtPrice(balance), bx+bw-24, y);
   ctx.textAlign = 'left';
-
   y += 48;
+
+  // ── Caja de saldo a favor (solo si quedó dinero de más tras pagar) ──
+  if (saldoAFavor > 0) {
+    const favY = y - 22, favH = 42;
+    ctx.fillStyle = 'rgba(46,204,113,0.14)';
+    ctx.beginPath();
+    ctx.roundRect(bx+12, favY, bw-24, favH, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#2ecc71';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4,3]);
+    ctx.beginPath();
+    ctx.roundRect(bx+12, favY, bw-24, favH, 10);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.font = '700 12px Inter, sans-serif'; ctx.fillStyle = '#2ecc71';
+    ctx.fillText('💚 SALDO A FAVOR', bx+24, y);
+    ctx.textAlign = 'right';
+    ctx.font = '900 17px Poppins, sans-serif';
+    ctx.fillText(fmtPrice(saldoAFavor), bx+bw-24, y);
+    ctx.textAlign = 'left';
+    y += 40;
+  }
+
   dashedLine(y - 14);
 
   ctx.font = '600 11px Poppins, sans-serif'; ctx.fillStyle = '#f5a623';
@@ -4202,7 +4253,7 @@ loadFiados();
     <canvas id="ticketCanvas" style="width:100%;border-radius:12px"></canvas>
     <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;color:#333;width:100%;cursor:pointer">
       <input type="checkbox" id="ticketShowHistory" checked onchange="refreshTicketPreview()" style="width:16px;height:16px;cursor:pointer">
-      Incluir histórico de movimientos
+      Incluir detalle de pedidos pendientes
     </label>
     <button class="qr-modal-whatsapp" id="ticketShareBtn" onclick="shareTicket()" style="background:#25D366">📤 Compartir por WhatsApp</button>
     <button class="qr-modal-whatsapp" onclick="downloadTicket()" style="background:var(--gold);color:#111">💾 Descargar imagen</button>
