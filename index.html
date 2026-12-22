@@ -1151,24 +1151,32 @@ function getFilteredProducts() {
 }
 
 function productCardHtml(p) {
-  const oos=Number(p.stock)<=0, low=Number(p.stock)>0&&Number(p.stock)<=5;
-  const qty=cart[p.nombre]?cart[p.nombre].qty:0;
-  const safe=jsq(p.nombre);
-  return `<div class="product-card ${oos?'out-of-stock':''}">
-    <button class="fav-btn" onclick="toggleFav('${jsq(p.id)}')" aria-pressed="${favs.has(p.id)}" aria-label="Favorito">${favs.has(p.id)?'❤️':'🤍'}</button>
+  const oos = Number(p.stock) <= 0;
+  const low = Number(p.stock) > 0 && Number(p.stock) <= 5;
+  const qty = cart[p.nombre] ? cart[p.nombre].qty : 0;
+  const safe = jsq(p.nombre);
+
+  return `<div class="product-card ${oos ? 'out-of-stock' : ''}">
+    ${oos ? '<span class="product-oos-badge" role="status">AGOTADO</span>' : ''}
+    <button class="fav-btn" onclick="toggleFav('${jsq(p.id)}')"
+      aria-pressed="${favs.has(p.id)}" aria-label="Favorito">
+      ${favs.has(p.id) ? '❤️' : '🤍'}
+    </button>
     ${getImgHtml(p)}
     <div class="product-name">${esc(p.nombre)}</div>
     <div class="product-price">${fmtPrice(p.precio)}</div>
-    <div class="product-stock ${oos?'':low?'stock-low':'stock-ok'}">
-      ${oos?'❌ Agotado':low?`⚠️ Solo ${p.stock} und.`:`✅ ${p.stock} disponibles`}
+    <div class="product-stock ${oos ? 'stock-oos' : low ? 'stock-low' : 'stock-ok'}">
+      ${oos ? 'Temporalmente agotado' : low ? `⚠️ Solo ${p.stock} unidades` : `✅ ${p.stock} disponibles`}
     </div>
-    ${oos?'<button class="add-btn" disabled>Agotado</button>':qty===0
-      ?`<button class="add-btn" onclick="addToCart('${safe}')">+ Agregar</button>`
-      :`<div class="qty-control">
-          <button class="qty-btn" onclick="changeQty('${safe}',-1)">−</button>
-          <span class="qty-num">${qty}</span>
-          <button class="qty-btn" onclick="changeQty('${safe}',1)">+</button>
-        </div>`}
+    ${oos
+      ? '<button class="add-btn" disabled aria-disabled="true">No disponible</button>'
+      : qty === 0
+        ? `<button class="add-btn" onclick="addToCart('${safe}')">+ Agregar</button>`
+        : `<div class="qty-control">
+            <button class="qty-btn" onclick="changeQty('${safe}',-1)">−</button>
+            <span class="qty-num">${qty}</span>
+            <button class="qty-btn" onclick="changeQty('${safe}',1)">+</button>
+          </div>`}
   </div>`;
 }
 
@@ -4075,6 +4083,43 @@ loadFiados();
   body.admin .new-order-alert { box-shadow: 0 4px 16px rgba(60,40,20,.12); }
   body.admin .credit-modal, body.admin .qr-modal-box {
     box-shadow: 0 12px 40px rgba(60,40,20,.18);
+  }
+
+
+  /* Mekatikos: presentación mejorada de productos agotados */
+  body.tienda .product-card.out-of-stock {
+    opacity: 1;
+    pointer-events: auto;
+    border-color: #E8D8D2;
+  }
+  body.tienda .product-card.out-of-stock .product-img-wrap {
+    filter: grayscale(.55);
+    opacity: .78;
+  }
+  body.tienda .product-oos-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 3;
+    padding: 6px 10px;
+    border-radius: 20px;
+    background: #E94560;
+    color: #FFFFFF;
+    font-size: .68rem;
+    font-weight: 800;
+    letter-spacing: .4px;
+    line-height: 1.2;
+    pointer-events: none;
+  }
+  body.tienda .product-stock.stock-oos {
+    color: #B45B50;
+    font-weight: 600;
+  }
+  body.tienda .product-card.out-of-stock .add-btn:disabled {
+    background: #E8DFD2;
+    color: #6E6070;
+    opacity: 1;
+    cursor: not-allowed;
   }
 </style>
 </head>
